@@ -53,15 +53,49 @@ summary(Modeldata_2020[c(
   "Balance"
 )])
 
+# Issues: Balance og Antal ansatte. Her kan vi bruge log()
+# Undersøg hvad der sker med max. på likviditetsgraden?
+
+# likviditetstjek --------------------------------------------------------------
+
+boxplot(
+  Modeldata_2020$Likviditetsgrad,
+  horizontal = TRUE,
+  log = "x",
+  main = "Outliers i likviditetsgraden",
+  xlab = "Likviditetsgrad (%) · logaritmisk akse",
+  col = "#246A73"
+)
+
+
+outliers <- boxplot.stats(Modeldata_2020$Likviditetsgrad)$out
+raekker <- which(Modeldata_2020$Likviditetsgrad %in% outliers)
+data.frame(raekke = raekker, likviditetsgrad = Modeldata_2020$Likviditetsgrad[raekker])
+
+regnskaber_raw[1:25, c("Kortfristet.gæld.2020..1.000.kr.", "Balance.2020..1.000.kr.")]
+# Der ser umiddelbart ikke ud til at være en sammenhæng mellem størrelse og kortfristet gæld
+# vi undersøger nærmere
+
+likviditetstjek <- data.frame(
+  Balance = regnskaber_raw$Balance.2020..1.000.kr.,
+  Kortfristet_gaeld = regnskaber_raw$Kortfristet.gæld.2020..1.000.kr.,
+  Omsaetningsaktiver = regnskaber_raw$Omsætningsaktiver.2020..1.000.kr.,
+  Likviditetsgrad = regnskaber_raw$Likviditetsgrad.2020....
+)
+head(likviditetstjek[order(likviditetstjek$Kortfristet_gaeld), ], 10)
+
+# Der er virksomheder der uafhængigt af størresle, har en meget lav gæld vs omsætningsaktvier.
+# Det er reelt og vil vil ikke fjerne dem fra undersøgelsen derfor også log() på den
+
+# plot variable ----------------------------------------------------------------
+
 svarraekkefoelge <- c(
   "Meget dårlige", "Dårlige", "Neutrale",
-  "Gode", "Meget gode", "Ved ikke"
-)
+  "Gode", "Meget gode")
 
 Modeldata_2020$Laanesvar <- factor(
   Modeldata_2020$Laanesvar,
-  levels = svarraekkefoelge
-)
+  levels = svarraekkefoelge)
 
 plotdata <- pivot_longer(
   Modeldata_2020,
@@ -103,43 +137,31 @@ cor(log(Modeldata_2020$Balance), Modeldata_2020$Soliditetsgrad)
 
 # CLM model logit ==============================================================.
 
-clm1 <- clm(Laanesvar ~ Antal_ansatte + Afkastningsgrad + log(Balance) + Likviditetsgrad + Soliditetsgrad,
+clm1 <- clm(Laanesvar ~ log(Antal_ansatte) + Afkastningsgrad + log(Balance) + log(Likviditetsgrad) + Soliditetsgrad,
             data = Modeldata_2020)
-summary(clm1)
-
-clm1_skaleret <- clm(
-  Laanesvar ~ scale(Antal_ansatte) +
-    scale(Afkastningsgrad) +
-    scale(log(Balance)) +
-    scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
-  data = Modeldata_2020,
-)
-summary(clm1_skaleret)
+summary(clm1) # ***Balance
 
 clm2 <- clm(
-  Laanesvar ~ scale(Afkastningsgrad) +
-    scale(log(Balance)) +
-    scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
+  Laanesvar ~ Afkastningsgrad + log(Balance) + log(Likviditetsgrad) + Soliditetsgrad,
   data = Modeldata_2020,
 )
-summary(clm2)
+summary(clm2) #***Balance
 
 clm3 <- clm(
-  Laanesvar ~ scale(log(Balance)) +
-    scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
+  Laanesvar ~ log(Balance) + log(Likviditetsgrad) + Soliditetsgrad,
   data = Modeldata_2020,
 )
-summary(clm3)
+summary(clm3) #***Balance
 
-clm4 <- clm(
-  Laanesvar ~ scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
-  data = Modeldata_2020,
+clm4 <- clm(Laanesvar ~ log(Likviditetsgrad) + Soliditetsgrad,
+            data = Modeldata_2020,
 )
-summary(clm4)
+summary(clm4) #*** På dem begge
+
+clm5 <- clm(Laanesvar ~ log(Balance),
+            data = Modeldata_2020,
+)
+summary(clm5)
 
 # Er der multikolinariet mellem svarmuligheder?
 
@@ -170,24 +192,17 @@ table(Modeldata_2020_3$Laanesvar)
 
 # NY CLM model logit 3 kategorier ==============================================.
 
-clm5 <- clm(
-  Laanesvar ~ scale(log(Balance)) +
-    scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
-  data = Modeldata_2020_3,
-)
-summary(clm5)
-
 clm6 <- clm(
-  Laanesvar ~ scale(Likviditetsgrad) +
-    scale(Soliditetsgrad),
-  data = Modeldata_2020_3,
+  Laanesvar ~ log(Balance) +
+    log(Likviditetsgrad) +
+    Soliditetsgrad,
+  data = Modeldata_2020_3
 )
 summary(clm6)
 
 clm7 <- clm(
-  Laanesvar ~ scale(log(Balance)) +
-    scale(Likviditetsgrad),
+  Laanesvar ~ log(Likviditetsgrad) +
+    Soliditetsgrad,
   data = Modeldata_2020_3,
 )
 summary(clm7)
@@ -198,6 +213,13 @@ clm8 <- clm(
 )
 summary(clm8)
 
+#Vi for overordnet set sammme resultat med 3 kategorier og 5 kategorirer,
+# Så vi holder os til 3
+
+# Hvilken test er bedst? clm8 eller clm7?
+
+AIC(clm7, clm8) # clm 8 har lavest AIC
+
 # Nominal test med balancen ====================================================.
 
 nominal_test(clm8) 
@@ -207,7 +229,7 @@ nominal_test(clm8)
 
 # Oddsratio ====================================================================.
 
-beta <- coef(clm9)["log(Balance)"]
+beta <- coef(clm8)["log(Balance)"]
 round(2^beta, 2)
 
 # oddsratio er 2,65. Det betyder, at en virksomhed med fx 10 mio. kr. i balance 
